@@ -73,6 +73,7 @@ import io
 import ipaddress
 import json
 import os
+import posixpath
 import pydoc
 import re
 import select
@@ -12475,8 +12476,11 @@ KANDEV_FEATURES = ("workspace_disk", "private_names", "serve_ports", "managed_na
 # host holds and declares ([clients.NAME.host_secrets.REF]), listed in
 # health's `host_secrets` with its hosts and headers and whether its source
 # has a value now (never the value or where it is).
+# `tmpfs`: a provision may ask for executable in-memory filesystems
+# (`tmpfs: [{path, size_mib}]`, managed_tmpfs()); a host older than this
+# ignores the key, so a client that needs one asks here first.
 MANAGED_FEATURES = ("secret_headers", "live_secrets", "llms", "upstream_ca", "secret_ports",
-                    "host_secrets")
+                    "host_secrets", "tmpfs")
 # What a sandbox with `private_names` denies in place of msb's DNS rebind
 # protection, which it has to turn off: every destination group msb knows but
 # `public` (the gateway, cloud metadata, loopback, RFC 1918 + CGNAT + ULA,
@@ -14769,6 +14773,58 @@ def _int_field(req, key, low, high, default=None):
     return value
 
 
+# A provision's `tmpfs` (protocol 2): in-memory filesystems in the guest, each
+# `msb create --tmpfs PATH:SIZEM`. msb 0.7.16 mounts one rw, executable and
+# root-owned 0755, which the guest's own /dev/shm (noexec) is not: a client
+# that runs `go test` there needs somewhere to run the binaries it builds.
+# Only under these prefixes, never one of them itself: nothing a guest needs
+# (/etc, /usr, /proc, /dev, /run, the workspace disk) can be hidden by one, and
+# a fixed list is simpler to trust than a list of what to avoid. Characters
+# limited so that msb's `:` separator (PATH:SIZE:OPTIONS) never appears in a
+# path: no options are ever passed, so never noexec, ro or anything else.
+# Guest RAM is already counted in memory_mib, so the sizes are bounded by it
+# (each and together) and add nothing to the client's max_memory. The size is
+# a ceiling; pages are allocated only when written. msb keeps the mount in the
+# sandbox's config: it comes back EMPTY at every start, and a live secret
+# rotation (`msb modify`) leaves it alone.
+TMPFS_PREFIXES = ("/tmp/", "/var/tmp/", "/mnt/")
+TMPFS_MAX = 4
+TMPFS_PATH = re.compile(r"/[A-Za-z0-9._/-]{1,255}")
+
+
+def _under(path, top):
+    return path == top or path.startswith(top.rstrip("/") + "/")
+
+
+def managed_tmpfs(raw, mem, mounts):
+    """A provision's `tmpfs`, checked: ["PATH:SIZEM", ...] for msb, or [] when
+    absent or empty. `mounts` are the guest paths of the sandbox's volumes."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > TMPFS_MAX:
+        raise KandevError("invalid_config", f"tmpfs is a list of at most {TMPFS_MAX} {{path, size_mib}}")
+    paths, specs, total = [], [], 0
+    for item in raw:
+        if not isinstance(item, dict) or set(item) != {"path", "size_mib"}:
+            raise KandevError("invalid_config", "each tmpfs item is {path, size_mib}")
+        path = item["path"]
+        if (not isinstance(path, str) or not TMPFS_PATH.fullmatch(path)
+                or posixpath.normpath(path) != path or ".." in path.split("/")
+                or not path.startswith(TMPFS_PREFIXES)):
+            raise KandevError("invalid_config", f"tmpfs path {str(path)[:300]!r}: a clean absolute path "
+                              f"under {', '.join(TMPFS_PREFIXES)} (letters, digits, . _ - /)")
+        size = _int_field(item, "size_mib", 1, mem)
+        for other in paths + list(mounts):
+            if _under(path, other) or _under(other, path):
+                raise KandevError("invalid_config", f"tmpfs path {path} overlaps {other}")
+        total += size
+        paths.append(path)
+        specs.append(f"{path}:{size}M")
+    if total > mem:
+        raise KandevError("invalid_config", f"tmpfs sizes add up to {total} MiB, more than memory_mib ({mem})")
+    return specs
+
+
 def kandev_provision(args, config, settings):
     return managed_provision(args, config, settings, KANDEV_DIALECT)
 
@@ -14910,6 +14966,8 @@ def managed_provision(args, config, settings, dialect):
     # Required: a sandbox without it starts agents in a directory that does
     # not exist ("fork/exec <agent>: no such file or directory").
     workspace = _int_field(req, "workspace_gib", 1, KANDEV_WORKSPACE_MAX_GIB)
+    # Protocol 1 never read it (and ignores unknown keys): frozen.
+    tmpfs = managed_tmpfs(req.get("tmpfs"), mem, [KANDEV_WORKSPACE]) if dialect.protocol == 2 else []
     expires = parse_iso(req.get("expires_at"), "expires_at")
     if expires <= utc_now():
         raise KandevError("invalid_config", "expires_at is in the past")
@@ -15085,6 +15143,9 @@ def managed_provision(args, config, settings, dialect):
         # in the rules above stands in for it for every name but those.
         argv += ["--no-dns-rebind-protection"]
     argv += ["--mount-owned", f"{KANDEV_WORKSPACE}:kind=disk,size={workspace}G"]
+    # PATH:SIZEM and nothing more (managed_tmpfs()): rw and executable.
+    for spec in tmpfs:
+        argv += ["--tmpfs", spec]
     for spec in ports:
         argv += ["--port", spec]
     for key, value in env_pairs:

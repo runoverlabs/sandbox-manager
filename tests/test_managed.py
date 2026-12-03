@@ -2482,5 +2482,122 @@ class HostSecrets(ManagedTest):
             self.assertFalse(self.m.host_secret_available(spec))
 
 
+CHECK_TMPFS = {"path": "/var/tmp/check-tmp", "size_mib": 2048}
+
+
+class Tmpfs(ManagedTest):
+    """A provision's `tmpfs`: executable in-memory filesystems in the guest,
+    within its own memory_mib, under a fixed set of prefixes."""
+
+    def create_argv(self, i=0):
+        return self.msb_calls("create")[i]["argv"]
+
+    def test_one_entry_is_one_flag(self):
+        self.ci_provision(tmpfs=[CHECK_TMPFS])
+        argv = self.create_argv()
+        self.assertEqual(create_flags(argv, "--tmpfs"), ["/var/tmp/check-tmp:2048M"])
+        # Before the image, the last argument.
+        self.assertLess(argv.index("--tmpfs"), len(argv) - 1)
+
+    def test_none_changes_nothing(self):
+        rec = self.ci_provision()
+        self.ci_provision("e2", operation_id="op-c2", tmpfs=[])
+        rec2 = self.ci_provision("e3", operation_id="op-c3", tmpfs=None)
+        # All but what is each sandbox's own: its name, env label, host ports,
+        # and a lease counted in seconds from now.
+        own = ("c-e", "msbctl.env=", "127.0.0.1:")
+
+        def common(argv):
+            return [a for i, a in enumerate(argv)
+                    if not a.startswith(own) and argv[i - 1] != "--max-duration"]
+        bare = self.create_argv(0)
+        for i in (1, 2):
+            self.assertEqual(common(self.create_argv(i)), common(bare))
+        self.assertNotIn("--tmpfs", bare)
+        self.assertEqual(rec["input_digest"], "sha256:c1")
+        self.assertEqual(set(rec), set(rec2))
+        # The same operation again is the same sandbox: nothing created twice.
+        self.ci_provision()
+        self.assertEqual(len(self.msb_calls("create")), 3)
+
+    def test_several_within_memory(self):
+        self.ci_provision(tmpfs=[{"path": "/tmp/a", "size_mib": 1024}, {"path": "/mnt/b", "size_mib": 1000},
+                                 {"path": "/var/tmp/c.d_e-f", "size_mib": 24}])
+        self.assertEqual(create_flags(self.create_argv(), "--tmpfs"),
+                         ["/tmp/a:1024M", "/mnt/b:1000M", "/var/tmp/c.d_e-f:24M"])
+
+    def test_refusals_send_nothing_to_msb(self):
+        five = [{"path": f"/tmp/t{i}", "size_mib": 1} for i in range(5)]
+        for label, value in (
+                ("not a list", CHECK_TMPFS),
+                ("five entries", five),
+                ("not an object", ["/tmp/x:1M"]),
+                ("no size", [{"path": "/tmp/x"}]),
+                ("an extra key", [{**CHECK_TMPFS, "options": "noexec"}]),
+                ("relative", [{"path": "var/tmp/x", "size_mib": 1}]),
+                ("root", [{"path": "/", "size_mib": 1}]),
+                ("a prefix itself", [{"path": "/tmp", "size_mib": 1}]),
+                ("a prefix with its slash", [{"path": "/tmp/", "size_mib": 1}]),
+                ("dot-dot", [{"path": "/tmp/../etc", "size_mib": 1}]),
+                ("dot-dot at the end", [{"path": "/tmp/x/..", "size_mib": 1}]),
+                ("a dot", [{"path": "/tmp/./x", "size_mib": 1}]),
+                ("double slash", [{"path": "/tmp//x", "size_mib": 1}]),
+                ("trailing slash", [{"path": "/tmp/x/", "size_mib": 1}]),
+                ("proc", [{"path": "/proc/x", "size_mib": 1}]),
+                ("sys", [{"path": "/sys/x", "size_mib": 1}]),
+                ("dev", [{"path": "/dev/shm", "size_mib": 1}]),
+                ("run", [{"path": "/run/x", "size_mib": 1}]),
+                ("etc", [{"path": "/etc", "size_mib": 1}]),
+                ("the workspace", [{"path": "/workspace", "size_mib": 1}]),
+                ("a colon (msb's separator)", [{"path": "/tmp/x:1M:noexec", "size_mib": 1}]),
+                ("a comma", [{"path": "/tmp/x,ro", "size_mib": 1}]),
+                ("a space", [{"path": "/tmp/x y", "size_mib": 1}]),
+                ("a newline", [{"path": "/tmp/x\ny", "size_mib": 1}]),
+                ("not a string", [{"path": ["/tmp/x"], "size_mib": 1}]),
+                ("a repeat", [CHECK_TMPFS, CHECK_TMPFS]),
+                ("nested", [{"path": "/tmp/a", "size_mib": 1}, {"path": "/tmp/a/b", "size_mib": 1}]),
+                ("nesting", [{"path": "/tmp/a/b", "size_mib": 1}, {"path": "/tmp/a", "size_mib": 1}]),
+                ("zero", [{"path": "/tmp/x", "size_mib": 0}]),
+                ("negative", [{"path": "/tmp/x", "size_mib": -1}]),
+                ("a bool", [{"path": "/tmp/x", "size_mib": True}]),
+                ("a string", [{"path": "/tmp/x", "size_mib": "2048"}]),
+                ("a float", [{"path": "/tmp/x", "size_mib": 1.5}]),
+                ("more than memory_mib", [{"path": "/tmp/x", "size_mib": 2049}]),
+                ("more together", [{"path": "/tmp/x", "size_mib": 1500}, {"path": "/tmp/y", "size_mib": 549}])):
+            with self.subTest(label):
+                self.ci_error("invalid_config", "managed", "provision", "e1", stdin=ci_request(tmpfs=value))
+        self.assertEqual(self.msb_calls("create"), [])
+        self.assertFalse(os.path.exists(self.entry_path("c-e1")))
+
+    def test_its_memory_is_the_sandboxs(self):
+        # Within max_memory with no room for the tmpfs on top: still provisioned.
+        doc = self.ci_ok("managed", "health")
+        room = doc["capacity"]["max_memory_mib"] - doc["capacity"]["memory_mib"]
+        self.ci_provision(memory_mib=room, tmpfs=[{"path": "/tmp/x", "size_mib": room}])
+        self.assertEqual(self.ci_ok("managed", "health")["capacity"]["memory_mib"], room)
+
+    def test_start_restates_nothing(self):
+        self.ci_provision(tmpfs=[CHECK_TMPFS])
+        self.ci_ok("stop", "c-e1", "--json")
+        self.ci_ok("managed", "start", "e1", stdin=json.dumps(
+            {"secrets": [{"name": "LLM_KEY", "value": PLANTED_CI, "hosts": ["llm.example.org"]}]}) + "\n")
+        self.assertNotIn("--tmpfs", self.msb_calls("start")[-1]["argv"])
+
+    def test_health_lists_it(self):
+        self.assertIn("tmpfs", self.ci_ok("managed", "health")["features"])
+        self.assertIn("tmpfs", self.jok("managed", "health")["features"])
+        self.assertNotIn("tmpfs", self.ok("health")["features"])
+
+    def test_the_kandev_key_in_protocol_2(self):
+        code, doc = self.msbctl_json("managed", "provision", "6f1c2b9e", stdin=request(tmpfs=[CHECK_TMPFS]))
+        self.assertEqual(code, 0, doc)
+        self.assertEqual(create_flags(self.create_argv(), "--tmpfs"), ["/var/tmp/check-tmp:2048M"])
+
+    def test_protocol_1_ignores_it(self):
+        # As it ignores every key it never read: frozen.
+        self.ok("provision", "6f1c2b9e", stdin=request(tmpfs=[{"path": "/", "size_mib": 0}]))
+        self.assertNotIn("--tmpfs", self.create_argv())
+
+
 if __name__ == "__main__":
     main()
