@@ -8,6 +8,9 @@ release notes.
 
 ## [Unreleased]
 
+### Added
+- A managed client's provision may ask for up to 4 executable in-memory filesystems (`"tmpfs": [{"path", "size_mib"}]`, each `msb create --tmpfs PATH:SIZEM`), under `/tmp/`, `/var/tmp/` or `/mnt/` and within the sandbox's own `memory_mib`, so `go test` binaries can run from RAM; `health` lists the `tmpfs` feature.
+
 ## [0.14.0] - 2026-11-22
 
 ### Added
