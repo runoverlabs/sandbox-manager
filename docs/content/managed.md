@@ -55,6 +55,7 @@ key could not get past.
 | Model endpoints | `[llm.<name>]`: host, port, CA, private name and key, all stored here; `llms` grants them | picks granted ones (`llms`) | reaches them; never sees the key |
 | Trusting a CA | `allow_upstream_ca` (on); never for an endpoint whose key it holds | sends one for its own hosts (`upstream_ca`) | – |
 | `/dev/kvm` | `allow_nested_virt` | asks for it (`nested_virt`) | gets it only then |
+| In-memory filesystems | the limits: under `/tmp/`, `/var/tmp/` or `/mnt/`, within `memory_mib` | asks for up to 4 (`tmpfs`) | gets them rw and executable, empty at every start |
 | msb's log level | `log_level` | – | – |
 | Image, env, ports, lease | – | its choice (`guest_ports` default from its table) | – |
 | The proxy's certificate | gives it to one client (`tls`) | that client installs it (`tls install`) | – |
@@ -306,6 +307,32 @@ secret would never be substituted there. Interception is per port, not per
 host: any other host reached on that port is intercepted as well, and one with
 a private certificate then needs its CA here.
 
+## In-memory filesystems
+
+A guest's own `/dev/shm` is `noexec`, so it cannot hold the binaries a
+`go test` builds and runs. A provision may ask for in-memory filesystems that
+can: `"tmpfs": [{"path": "/var/tmp/check", "size_mib": 2048}]`, each mounted
+when the sandbox is created (`msb create --tmpfs PATH:SIZEM`), read-write,
+executable and root-owned `0755`. No other options are passed or accepted.
+
+- `path` is a clean absolute path strictly under `/tmp/`, `/var/tmp/` or
+  `/mnt/` (letters, digits, `.`, `_`, `-` and `/`; no `..`, no `//`, no
+  trailing `/`), and overlaps neither another entry nor the sandbox's
+  `/workspace` disk.
+- `size_mib` is 1 to the sandbox's `memory_mib`, and the sizes add up to at
+  most `memory_mib`. At most 4 entries.
+
+Any other value is `invalid_config`, with nothing created. A tmpfs lives in
+guest RAM that `memory_mib` already counts, so it adds nothing to the client's
+`max_memory`. Its size is a ceiling: pages are taken only as files are written,
+and handed back as they are deleted.
+
+msb keeps the mount with the sandbox: every start brings it back empty, and a
+[live secret rotation](#protocol-2) leaves it alone. Nothing of it outlives the
+sandbox. `health` lists the `tmpfs` feature on a host that takes the field; an
+older one ignores it, so a client that needs one checks there first. Protocol 1
+never reads it.
+
 ## Where its sandboxes went
 
 msb records each HTTPS connection it intercepts in the sandbox's own
@@ -358,7 +385,7 @@ differences:
   `require_callback`, `body_secret_hosts`, `allow_nested_virt`, `tls`: whether
   this key installs the certificate, `allow_upstream_ca`, and `llms`, the
   [model endpoints](#model-endpoints) granted), the features `secret_headers`,
-  `live_secrets`, `llms`, `upstream_ca`, `secret_ports` and `host_secrets`,
+  `live_secrets`, `llms`, `upstream_ca`, `secret_ports`, `host_secrets` and `tmpfs`,
   `host_secrets` ([the host's own](#secrets-the-host-holds)), and `host_capacity` when
   `[managed]` sets totals. Its capacity, egress and proxy ports are the
   client's own. A client with no table answers `enabled: false`.
