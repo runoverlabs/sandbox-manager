@@ -9832,12 +9832,13 @@ UPDATERS = {
     "claude": ("npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest "
                "@agentclientprotocol/claude-agent-acp@latest >/dev/null "
                "&& claude --version"),
-    # Then pi's own packages (a bundle's `pi_package`, and any the operator
-    # installed with `pi install`): an unpinned one moves to latest, a pinned
-    # `name@x.y.z` stays. PI_OFFLINE=0 for that command alone, or pi skips it.
-    # A package that fails to update (its host refused, say) is said on stdout
-    # but does not fail the step: pi itself did update.
-    "pi": (f"npm install -g {PI_PACKAGE}@latest >/dev/null "
+    # pi-acp, pi's ACP adapter, rides along with pi as claude-agent-acp does
+    # with claude. Then pi's own packages (a bundle's `pi_package`, and any the
+    # operator installed with `pi install`): an unpinned one moves to latest, a
+    # pinned `name@x.y.z` stays. PI_OFFLINE=0 for that command alone, or pi
+    # skips it. A package that fails to update (its host refused, say) is said
+    # on stdout but does not fail the step: pi itself did update.
+    "pi": (f"npm install -g {PI_PACKAGE}@latest pi-acp@latest >/dev/null "
            "&& { PI_OFFLINE=0 pi update --extensions 2>&1 "
            "|| echo 'pi updated, but not all of its packages did (above)'; } "
            "&& pi --version"),
@@ -9886,8 +9887,8 @@ def cmd_update(args, config):
             note("claude-code and claude-agent-acp are installed unpinned, so a rebuild picks up "
                  "whatever is latest then — nothing to record")
         elif comp == "pi":
-            note("pi is installed unpinned, so a rebuild picks up whatever is latest then — "
-                 "nothing to record")
+            note("pi and pi-acp are installed unpinned, so a rebuild picks up whatever is "
+                 "latest then — nothing to record")
             # pi's packages are on the mount, so a rebuild keeps them where this
             # left them; only a bundle's pin, in bundle.toml, holds one back.
             for _, spec, _ in box.bundles:

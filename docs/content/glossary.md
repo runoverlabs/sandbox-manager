@@ -10,6 +10,7 @@ covered in full.
 
 | Term | Means |
 | --- | --- |
+| **ACP** | Agent Client Protocol: JSON-RPC over stdio, the protocol an editor (Zed and the like) speaks to drive an agent in a sandbox. Each agent brings its adapter: `claude-agent-acp`, `pi-acp`. [Your own models](models.md#drive-it-from-an-editor) |
 | **agent filter** | the per-sandbox process on the host that stands in front of your SSH agent. It lists and signs only with the keys you picked, and nothing reaches the guest but its answers. [Credentials & SSH](credentials.md#ssh-the-filtered-agent) |
 | **`base`** | the rule group every sandbox gets, always first: DNS, the Ubuntu mirrors over HTTPS, and a deny of plain HTTP. [Rule groups](egress.md#rule-groups) |
 | **bootstrap** | `bootstrap.sh`, run once inside a new sandbox to install its packages, node, the agents and what its features ask for. It reports every failure at the end rather than stopping at the first. [The bootstrap](how-it-works.md#the-bootstrap) |

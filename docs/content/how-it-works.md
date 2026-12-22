@@ -145,7 +145,8 @@ collects the rest into a single rebuild offer when you're done.
    them;
 3. installs node from NodeSource, verifying the signing key's fingerprint, then
    Claude Code and its ACP adapter (`claude-agent-acp`), unless the project
-   turned it off, and [pi](models.md) if it turned that on;
+   turned it off, and [pi](models.md) with its ACP adapter (`pi-acp`) if it
+   turned that on;
 4. installs `gh`, and `bun` and `gitleaks` if asked for, from pinned,
    checksum-verified GitHub releases;
 5. marks the project folder and the repos in it as git `safe.directory`
