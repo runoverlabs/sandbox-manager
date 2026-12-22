@@ -14,7 +14,7 @@
 #   MSB_BUN_VERSION       pinned; checksum-verified below
 #   MSB_EXTRA_PACKAGES    space-separated apt packages for this project
 #   MSB_WANT_CLAUDE       1 to install Claude Code (default 1)
-#   MSB_WANT_PI           1 to install the pi coding agent
+#   MSB_WANT_PI           1 to install the pi coding agent and its ACP adapter, pi-acp
 #   MSB_PI_PACKAGE        its npm package (msbctl's PI_PACKAGE)
 #   MSB_WANT_BUN          1 to install bun
 #   MSB_WANT_GITLEAKS     1 to install gitleaks
@@ -259,6 +259,28 @@ do_pi() {
 	pi --version
 }
 
+# The ACP adapter for pi, so an editor (Zed and friends) can drive pi in this
+# sandbox over stdio: `msbctl exec . -- pi-acp`. Installed whenever pi is,
+# unpinned for the same reason. It spawns `pi --mode rpc`, so without pi it is
+# useless: when the pi step failed this one fails too, rather than leave an
+# adapter that dies on ENOENT when an editor starts it. Pure npm,
+# `engines: node >=20`, no install scripts, registry.npmjs.org only, which the
+# npm group already allows.
+do_pi_acp() {
+	if ! command -v pi >/dev/null; then
+		echo "   pi is absent because the pi step did not succeed" >&2
+		echo "   fix that first; this failure follows from it" >&2
+		return 1
+	fi
+	command -v pi-acp >/dev/null && return 0
+	if ! command -v npm >/dev/null; then
+		echo "   npm is absent because the node step did not succeed" >&2
+		return 1
+	fi
+	npm install -g pi-acp || return 1
+	command -v pi-acp
+}
+
 do_bun() {
 	command -v bun >/dev/null && { bun --version; return 0; }
 	local arch base zip tmp rc
@@ -443,7 +465,10 @@ if [ "$WANT_CLAUDE" = 1 ]; then
 	step optional "claude-code"        -- do_claude
 	step optional "claude-agent-acp"   -- do_claude_acp
 fi
-[ "$WANT_PI" = 1 ] && step optional "pi" -- do_pi
+if [ "$WANT_PI" = 1 ]; then
+	step optional "pi"     -- do_pi
+	step optional "pi-acp" -- do_pi_acp
+fi
 
 # Optional: commits and pushes work without gh; only PRs and CI reads need it.
 # Never `gh auth login` here — pass GH_TOKEN per invocation so the --secret

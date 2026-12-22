@@ -195,7 +195,7 @@ name, so it's safe to commit.
 | --- | --- | --- | --- |
 | `packages` | list | `[]` | extra apt packages |
 | `claude` | boolean | `true` | install Claude Code and its ACP adapter, `claude-agent-acp` |
-| `pi` | boolean | `false` | install [pi](models.md), the agent for any model. Which endpoints it gets is machine-local |
+| `pi` | boolean | `false` | install [pi](models.md), the agent for any model, and its ACP adapter, `pi-acp`. Which endpoints it gets is machine-local |
 | `bun`, `gitleaks` | boolean | `false` | install these |
 | `containers_storage` | `"fuse-overlayfs"` | none | for [podman](toolchains.md#containers-inside-a-sandbox-podman) without a container disk |
 | `script` | path inside the project | none | a project script run last, inside the guest, from the project folder |

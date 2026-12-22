@@ -42,6 +42,21 @@ notes whenever you want them. Both are pi's own settings, written into
 `~/.pi/agent/` (the sandbox's state dir on this machine) on every start: the VM
 and its egress policy are the boundary here, not the folder pi runs in.
 
+## Drive it from an editor
+
+A sandbox with pi also gets `pi-acp`, an ACP (Agent Client Protocol) adapter,
+so an editor like Zed drives pi in the sandbox over stdio the way it drives
+Claude Code through `claude-agent-acp`:
+
+```console
+$ msbctl exec . -- pi-acp        # from an editor: a clean stdio pipe
+```
+
+The adapter spawns `pi --mode rpc` inside the sandbox, so it runs on the
+endpoints, keys and egress rules pi already has. Its session map lives in
+pi's state dir and survives a rebuild, and `msbctl update <name> -c pi`
+updates it with pi.
+
 ## Your own server
 
 "Add a model source" → "your own server" asks for its URL, in whatever form
