@@ -261,10 +261,17 @@ do_pi() {
 
 # The ACP adapter for pi, so an editor (Zed and friends) can drive pi in this
 # sandbox over stdio: `msbctl exec . -- pi-acp`. Installed whenever pi is,
-# unpinned for the same reason. It spawns `pi --mode rpc`, so pi itself must be
-# installed first — the step above is. Pure npm, `engines: node >=20`, no
-# install scripts, registry.npmjs.org only, which the npm group already allows.
+# unpinned for the same reason. It spawns `pi --mode rpc`, so without pi it is
+# useless: when the pi step failed this one fails too, rather than leave an
+# adapter that dies on ENOENT when an editor starts it. Pure npm,
+# `engines: node >=20`, no install scripts, registry.npmjs.org only, which the
+# npm group already allows.
 do_pi_acp() {
+	if ! command -v pi >/dev/null; then
+		echo "   pi is absent because the pi step did not succeed" >&2
+		echo "   fix that first; this failure follows from it" >&2
+		return 1
+	fi
 	command -v pi-acp >/dev/null && return 0
 	if ! command -v npm >/dev/null; then
 		echo "   npm is absent because the node step did not succeed" >&2

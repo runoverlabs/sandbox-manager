@@ -311,8 +311,11 @@ class PiTest(PiBase):
         self.assertEqual(code, 0, err)
         scripts = [c["argv"][-1] for c in self.msb_calls("exec")]
         # pi-acp, the ACP adapter, rides along with pi, as claude-agent-acp
-        # does with claude.
-        self.assertIn(f"npm install -g {self.m.PI_PACKAGE}@latest pi-acp@latest",
+        # does with claude, but in its own npm command: its failure must not
+        # fail pi's update.
+        self.assertIn(f"npm install -g {self.m.PI_PACKAGE}@latest >/dev/null",
+                      scripts[-1])
+        self.assertIn("{ npm install -g pi-acp@latest >/dev/null || echo",
                       scripts[-1])
 
 
