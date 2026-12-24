@@ -4844,10 +4844,10 @@ def bootstrap_payload(box):
     boot = box.project_cfg.get("bootstrap", {})
     env = {
         "MSB_NODE_MAJOR": str(versions.get("node", "24")),
-        "MSB_NPM_VERSION": str(versions.get("npm", "12.2.1")),
+        "MSB_NPM_VERSION": str(versions.get("npm", "12.2.3")),
         "MSB_GITLEAKS_VERSION": str(versions.get("gitleaks", "8.30.1")),
-        "MSB_GH_VERSION": str(versions.get("gh", "2.102.0")),
-        "MSB_BUN_VERSION": str(versions.get("bun", "1.4.2")),
+        "MSB_GH_VERSION": str(versions.get("gh", "2.108.0")),
+        "MSB_BUN_VERSION": str(versions.get("bun", "1.5.0")),
         "MSB_EXTRA_PACKAGES": " ".join(boot.get("packages", [])),
         # Default TRUE: this manager exists to run agents, so an explicit
         # opt-out is the right shape rather than an explicit opt-in.

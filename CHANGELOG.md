@@ -11,6 +11,9 @@ release notes.
 ### Added
 - Sandboxes with pi also get `pi-acp`, its ACP adapter, so an editor can drive pi in the sandbox over stdio (`msbctl exec . -- pi-acp`); `msbctl update <name> -c pi` updates both, and existing sandboxes get it on a rebuild or that update.
 
+### Changed
+- New sandboxes get gh 2.108.0, bun 1.5.0 and npm 12.2.3, and the shipped base image is the 2026-11-20 build of `devcontainers/base:ubuntu` (still Ubuntu 26.04); existing sandboxes keep what they have until a rebuild or `msbctl update <name> -c gh` (or `bun`, `npm`).
+
 ## [0.15.0] - 2026-12-03
 
 ### Added
