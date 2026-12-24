@@ -8,7 +8,7 @@
 # Pinned tag@digest: a tag moves, a digest does not. `msbctl add` resolves
 # the digest for a tag, and `msbctl show` reports when a newer one exists.
 # yamllint disable-line rule:line-length
-image: mcr.microsoft.com/devcontainers/base:ubuntu@sha256:edfb983aab9c579a385dc23c57d7d3703f5ec920124d99c16204a2cac465aab4
+image: mcr.microsoft.com/devcontainers/base:ubuntu@sha256:e15941f70f26542ef9b0ef4bb64f88b8ecdfe8c3372e730ab6e405792805e742
 
 cpus: 4
 # A ceiling, not a reservation: ~300 MB idle. Page cache does park against it

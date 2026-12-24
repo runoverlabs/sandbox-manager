@@ -84,6 +84,12 @@ extra_rules = []
 # this it falls back to vfs (slow, ~3x the disk). Fixed at create time.
 containers_disk = "20G"
 
+# Nested virtualization: the guest gets /dev/kvm, so msb itself runs in here
+# and msbctl can be tested against real throwaway sandboxes (the spikes, an
+# MSB_MIN raise). Without it msb is limited to --help and doctor. It is the
+# host's KVM, so this is approved like the egress rules; fixed at create time.
+nested_virt = true
+
 # ----------------------------------------------------------------- identity
 #
 # Which [identities] entry from ~/.config/msb/config.toml this project commits
