@@ -40,7 +40,7 @@ guest_path = "/work"
 # Pinned tag@digest. Pinning by digest is the point: a tag moves, a digest does
 # not, and a sandbox whose base image changed under it is a debugging session
 # nobody wanted. `msbctl add` offers to resolve the digest for you.
-image = "mcr.microsoft.com/devcontainers/base:ubuntu@sha256:edfb983aab9c579a385dc23c57d7d3703f5ec920124d99c16204a2cac465aab4"
+image = "mcr.microsoft.com/devcontainers/base:ubuntu@sha256:e15941f70f26542ef9b0ef4bb64f88b8ecdfe8c3372e730ab6e405792805e742"
 
 cpus = 4
 # A ceiling, not a reservation: ~300 MB idle. Guest page cache parks against it
@@ -329,10 +329,10 @@ node     = "24"
 # with `npm install -g npm@<this>`, which checks the registry's sha512 like any
 # package. Mind its `engines`: npm 12 needs node ^22.22.2, ^24.15 or >=26, so a
 # lower node pin needs a lower npm one. "" keeps the npm node came with.
-npm      = "12.2.1"
+npm      = "12.2.3"
 gitleaks = "8.30.1"
-gh       = "2.102.0"
-bun      = "1.4.2"
+gh       = "2.108.0"
+bun      = "1.5.0"
 
 [version_check]
 # Unauthenticated api.github.com is 60 requests/hour per IP and this probes

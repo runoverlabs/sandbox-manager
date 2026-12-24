@@ -37,7 +37,7 @@
 set -uo pipefail
 
 IMAGE="${IMAGE:-mcr.microsoft.com/devcontainers/base:ubuntu}"
-GH_VERSION="${GH_VERSION:-2.102.0}"
+GH_VERSION="${GH_VERSION:-2.108.0}"
 
 say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
