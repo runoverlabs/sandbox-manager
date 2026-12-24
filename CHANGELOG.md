@@ -8,6 +8,8 @@ release notes.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-24
+
 ### Added
 - Sandboxes with pi also get `pi-acp`, its ACP adapter, so an editor can drive pi in the sandbox over stdio (`msbctl exec . -- pi-acp`); `msbctl update <name> -c pi` updates both, and existing sandboxes get it on a rebuild or that update.
 
