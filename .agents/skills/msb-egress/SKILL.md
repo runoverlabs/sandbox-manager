@@ -5,7 +5,7 @@ description: "Emitting, ordering, approving or debugging msb egress rules and se
 
 # Egress rules and secret bindings
 
-Everything here was verified on msb 0.7.6–0.7.7; msbctl now requires 0.7.16
+Everything here was verified on msb 0.7.6–0.7.7; msbctl now requires 0.8.7
 (`MSB_MIN`), and where 0.7.12 changed something the text says so. The
 property that makes this area expensive: **almost every failure here looks
 like something else.** A blocked host looks like an outage, a denied

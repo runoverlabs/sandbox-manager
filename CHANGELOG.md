@@ -8,6 +8,9 @@ release notes.
 
 ## [Unreleased]
 
+### Changed
+- msbctl requires msb 0.8.7 or newer, the release it is now developed against; an older msb is refused as before. Upgrade msb first (`msb self update`, or `curl -fsSL https://github.com/microsandbox/microsandbox/releases/latest/download/install.sh | sh`). Existing sandboxes keep working without a rebuild.
+
 ## [0.16.0] - 2026-12-24
 
 ### Added
