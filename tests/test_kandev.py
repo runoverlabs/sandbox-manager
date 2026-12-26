@@ -246,7 +246,7 @@ class Provision(KandevTest):
         argv = create[0]["argv"]
         self.assertEqual(argv[-1], IMAGE)
         self.assertIn("--pull", argv)
-        self.assertEqual(argv[argv.index("--pull") + 1], "never")
+        self.assertEqual(argv[argv.index("--pull") + 1], "if-missing")
         self.assertIn("msbctl.owner=kandev", argv)
         self.assertIn("kandev.env=6f1c2b9e", argv)
         self.assertIn(f"allow@{API_ADDR}:tcp:443", argv)
@@ -343,17 +343,85 @@ class Provision(KandevTest):
         self.configure(allow_extra='["*"]')
         self.provision(egress_allow=["anything.example", "10.0.0.5:22"])
 
-    def test_private_registry_password_stays_in_one_environment(self):
-        self.provision(registry={"username": "bot", "password": PLANTED_REGISTRY})
-        pull = self.msb_calls("pull")[0]
-        self.assertEqual(pull["argv"], ["pull", IMAGE])
-        self.assertEqual(pull["env"]["MSBCTL_REGISTRY_PASSWORD"], PLANTED_REGISTRY)
-        auth = pull["msb_config"]["registries"]["hosts"]["ghcr.io"]["auth"]
-        self.assertEqual(auth, {"username": "bot", "password_env": "MSBCTL_REGISTRY_PASSWORD"})
-        self.assertFalse(os.path.exists(pull["env"]["MSB_CONFIG_PATH"]))
-        self.assertNotIn("MSBCTL_REGISTRY_PASSWORD", self.msb_calls("create")[0]["env"])
+    def pull_policy(self):
+        argv = self.msb_calls("create")[-1]["argv"]
+        return argv[argv.index("--pull") + 1]
+
+    def assert_registry_password_gone(self):
+        """No throwaway config left, and the password in no argv or file."""
+        for call in self.msb_calls("pull") + self.msb_calls("create"):
+            self.assertFalse(os.path.exists(os.path.dirname(call["env"]["MSB_CONFIG_PATH"])))
         self.assert_not_in_argv(PLANTED_REGISTRY)
         self.assert_nowhere_on_disk(PLANTED_REGISTRY)
+
+    def test_a_private_image_is_pulled_and_created_with_its_credentials(self):
+        # The fake refuses this create as msb does since 0.8.2, unless it may
+        # ask the registry and has the credentials to.
+        rec = self.provision(registry={"username": "bot", "password": PLANTED_REGISTRY})
+        self.assertEqual(rec["state"], "running")
+        pull, create = self.msb_calls("pull")[0], self.msb_calls("create")[0]
+        self.assertEqual(pull["argv"], ["pull", IMAGE])
+        self.assertEqual(self.pull_policy(), "if-missing")
+        for call in (pull, create):
+            self.assertEqual(call["env"]["MSBCTL_REGISTRY_PASSWORD"], PLANTED_REGISTRY)
+            auth = call["msb_config"]["registries"]["hosts"]["ghcr.io"]["auth"]
+            self.assertEqual(auth, {"username": "bot", "password_env": "MSBCTL_REGISTRY_PASSWORD"})
+        # Beside the request's own secrets, and no part of the sandbox.
+        self.assertEqual(create["env"]["NPM_TOKEN"], PLANTED_NPM)
+        self.assertFalse([a for a in create["argv"] if "MSBCTL_REGISTRY_PASSWORD" in a])
+        self.assert_registry_password_gone()
+        # A later start needs none.
+        self.stop("k-6f1c2b9e")
+        self.ok("start", "6f1c2b9e", stdin=json.dumps(
+            {"secrets": [{"name": "NPM_TOKEN", "value": PLANTED_NPM}]}) + "\n")
+        self.assertNotIn("MSBCTL_REGISTRY_PASSWORD", self.msb_calls("start")[0]["env"])
+
+    def test_the_operators_msb_config_is_kept_for_a_private_image(self):
+        path = os.path.join(self.tmp, "msb-config.json")
+        mine = {"log_level": "info", "registries": {"hosts": {"ghcr.io": {"insecure": False}}}}
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(mine, fh)
+        os.environ["MSB_CONFIG_PATH"] = path
+        self.provision(registry={"username": "bot", "password": PLANTED_REGISTRY})
+        for call in self.msb_calls("pull") + self.msb_calls("create"):
+            self.assertEqual(call["msb_config"]["log_level"], "info")
+            self.assertIs(call["msb_config"]["registries"]["hosts"]["ghcr.io"]["insecure"], False)
+        with open(path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), mine)
+
+    def test_a_private_image_the_host_itself_is_logged_in_for(self):
+        # No `registry` in the request, yet the pull is authenticated, so the
+        # fake refuses `--pull never` here too.
+        os.environ["FAKE_MSB_LOGIN"] = "ghcr.io"
+        self.assertEqual(self.provision()["state"], "running")
+        self.assertEqual(self.pull_policy(), "if-missing")
+        self.assertNotIn("MSBCTL_REGISTRY_PASSWORD", self.msb_calls("create")[0]["env"])
+
+    def test_a_public_image_is_created_from_the_cache_without_credentials(self):
+        self.provision()
+        self.assertEqual(self.pull_policy(), "if-missing")
+        for call in self.msb_calls("pull") + self.msb_calls("create"):
+            self.assertNotIn("MSBCTL_REGISTRY_PASSWORD", call["env"])
+            self.assertNotIn("MSB_CONFIG_PATH", call["env"])
+
+    def test_a_private_image_whose_pull_or_create_fails_leaves_no_credentials(self):
+        for verb in ("pull", "create"):
+            with self.subTest(verb=verb):
+                os.environ["FAKE_MSB_FAIL"] = verb
+                err = self.error("unavailable", "provision", f"e-{verb}", stdin=request(
+                    operation_id=f"op-{verb}", registry={"username": "bot", "password": PLANTED_REGISTRY}))
+                self.assertIn(f"msb {verb}", err["message"])
+                self.assertNotIn(PLANTED_REGISTRY, err["message"])
+                self.assertEqual(self.msb_calls(verb)[-1]["env"]["MSBCTL_REGISTRY_PASSWORD"],
+                                 PLANTED_REGISTRY)
+                self.assert_registry_password_gone()
+
+    def test_registry_names_are_no_requests_to_take(self):
+        # They share the create's environment with the request's secrets.
+        for name in ("MSB_CONFIG_PATH", "MSBCTL_REGISTRY_PASSWORD"):
+            with self.subTest(name=name):
+                self.error("invalid_config", "provision", "e1", stdin=request(
+                    secrets=[{"name": name, "value": "x", "hosts": ["registry.npmjs.org"]}]))
 
     def test_registry_needs_a_registry_host(self):
         self.error("invalid_config", "provision", "e1", stdin=request(
