@@ -10,6 +10,8 @@ refuses anything it does not know so that an unexpected call fails loudly.
     FAKE_MSB_READ_STDIN  if set, `exec` reads its stdin and logs its sha256 and
                        length as "stdin" (never the bytes: they may be a secret)
     FAKE_MSB_FAIL      a verb (`create`, `pull`, …) that fails with exit 1
+    FAKE_MSB_LOGIN     a registry host the operator has logged in to: a pull from
+                       it is authenticated whatever the config says
     FAKE_MSB_VERSION   what `--version` says (default 0.8.7)
     FAKE_MSB_DOCTOR    if set, `--help` lists `doctor`, which answers as 0.8.7's
                        does: "ok", "warn" (exit 0 with a warning) or "fail"
@@ -64,7 +66,33 @@ def size(text):
     return int(m.group(1)) * MIB * UNITS[m.group(2)] if m else 0
 
 
+def registry_auth(image):
+    """Whether this call has credentials for the image's registry: an `auth` in
+    its config whose `password_env` is set, or the operator's own login."""
+    if os.environ.get("FAKE_MSB_LOGIN") == image.split("/", 1)[0]:
+        return True
+    try:
+        with open(os.environ["MSB_CONFIG_PATH"], encoding="utf-8") as fh:
+            auth = json.load(fh)["registries"]["hosts"][image.split("/", 1)[0]]["auth"]
+        return bool(os.environ.get(auth["password_env"]))
+    except (KeyError, OSError):
+        return False
+
+
+def check_cache(argv, state):
+    """As msb since 0.8.2: an image pulled with credentials is not cached to
+    `--pull never`, and any other policy needs credentials for it again."""
+    image = argv[-1]
+    if image not in state.get("_restricted", []):
+        return
+    if "--pull" in argv and argv[argv.index("--pull") + 1] == "never":
+        sys.exit(f"fake msb: image not cached: {image}")
+    if not registry_auth(image):
+        sys.exit(f"fake msb: Not authorized: {image}")
+
+
 def create(argv, state):
+    check_cache(argv, state)
     name = argv[argv.index("--name") + 1]
     if name in state:
         sys.exit(f"fake msb: sandbox {name} already exists")
@@ -199,7 +227,8 @@ def main():
     elif verb == ["ls"]:
         ls(argv, state)
     elif verb == ["pull"]:
-        pass
+        others = [i for i in state.get("_restricted", []) if i != argv[1]]
+        state["_restricted"] = others + ([argv[1]] if registry_auth(argv[1]) else [])
     elif verb == ["create"]:
         create(argv, state)
     elif verb in (["start"], ["stop"]):

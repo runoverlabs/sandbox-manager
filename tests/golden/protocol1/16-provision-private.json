@@ -21,7 +21,7 @@
    "--name",
    "k-e2",
    "--pull",
-   "never",
+   "if-missing",
    "--cpus",
    "2",
    "--memory",

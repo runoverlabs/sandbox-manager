@@ -12406,7 +12406,11 @@ def cmd_host(args, config):
 #
 #   No secret value goes into argv, a file, stdout or a log. Profile secrets,
 #   registry passwords and agentctl's bootstrap nonce arrive on stdin and go
-#   into the environment of one `msb` process, or the stdin of one `msb exec`.
+#   into the environment of one `msb` process (a registry password: of the
+#   pull and the create), or the stdin of one `msb exec`. The VM's own process
+#   on the host inherits the environment of the create or start that made it,
+#   so those values stay there while it runs: readable by the host user, never
+#   by the guest.
 #
 #   None of msbctl's credential plumbing. Kandev delivers agent and git
 #   credentials itself, through agentctl; msbctl's bootstrap, CLAUDE.md seed,
@@ -14000,41 +14004,49 @@ def msb_config_file():
     return os.path.join(os.environ.get("MSB_HOME", os.path.join(HOME, ".microsandbox")), "config.json")
 
 
-def kandev_pull(image, registry):
-    """`msb pull`, with private-registry credentials if there are any.
+@contextlib.contextmanager
+def kandev_registry_env(registry):
+    """The environment that lets `msb pull` and `msb create` use a request's
+    private-registry credentials ({} without any), good for the `with` block.
 
     msb takes registry credentials from its OS keyring (`msb registry login`,
     which stores them) or from `registries.hosts.<host>.auth` in its config
     file, whose `password_env` names an environment variable. So the password
-    goes into the environment of this one `msb pull`, and msb is pointed with
+    goes into the environment of those two processes, and msb is pointed with
     MSB_CONFIG_PATH at a throwaway copy of its config that adds the username
-    and the variable's NAME. Nothing secret is written; the copy is deleted.
-    The create that follows uses `--pull never`, so the credential is never
-    part of a sandbox's own configuration."""
-    env = {}
-    tmpdir = None
+    and the variable's NAME. The password is never written; the copy is
+    deleted however the block ends. The password outlives the block in one
+    place: the VM's process on the host inherits the create's environment and
+    keeps it while it runs, as it does the request's secret values (readable
+    by the host user, never by the guest). A request's own secrets cannot take either
+    name (KANDEV_RESERVED_PREFIXES, HOST_SECRET_REFUSED_PREFIXES)."""
+    if not registry:
+        yield {}
+        return
+    host, user, password = registry
     try:
-        if registry:
-            host, user, password = registry
-            current = {}
-            try:
-                with open(msb_config_file(), encoding="utf-8") as fh:
-                    current = json.load(fh)
-            except (OSError, ValueError):
-                current = {}    # no config of the operator's, or none msb could read either
-            hosts = current.setdefault("registries", {}).setdefault("hosts", {})
-            hosts.setdefault(host, {})["auth"] = {"username": user,
-                                                  "password_env": "MSBCTL_REGISTRY_PASSWORD"}
-            tmpdir = tempfile.mkdtemp(prefix="msbctl-pull-")
-            path = os.path.join(tmpdir, "config.json")
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(current, fh)
-            env = {"MSB_CONFIG_PATH": path, "MSBCTL_REGISTRY_PASSWORD": password}
-        proc = run(["msb", "pull", image], env=env, check=False, quiet=True)
+        with open(msb_config_file(), encoding="utf-8") as fh:
+            current = json.load(fh)
+    except (OSError, ValueError):
+        current = {}    # no config of the operator's, or none msb could read either
+    hosts = current.setdefault("registries", {}).setdefault("hosts", {})
+    hosts.setdefault(host, {})["auth"] = {"username": user,
+                                          "password_env": "MSBCTL_REGISTRY_PASSWORD"}
+    tmpdir = tempfile.mkdtemp(prefix="msbctl-registry-")
+    try:
+        path = os.path.join(tmpdir, "config.json")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(current, fh)
+        yield {"MSB_CONFIG_PATH": path, "MSBCTL_REGISTRY_PASSWORD": password}
     finally:
-        if tmpdir:
-            shutil.rmtree(tmpdir, ignore_errors=True)
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def kandev_pull(image, registry_env):
+    """`msb pull`, with kandev_registry_env()'s credentials if there are any.
+    A step of its own, so that a failed pull is told from a failed create."""
+    proc = run(["msb", "pull", image], env=registry_env, check=False, quiet=True)
     if proc.returncode != 0:
         raise KandevError("unavailable", f"msb pull {image} failed")
 
@@ -15116,9 +15128,15 @@ def managed_provision(args, config, settings, dialect):
     rules = _kandev_try(box.net_rules)
     if private:
         rules = kandev_private_order(rules, len(config.get("rules", {}).get("base", [])), private)
-    kandev_pull(image, registry)
-    seconds = int((expires - utc_now()).total_seconds()) + 300
-    argv = ["msb", "create", "--name", name, "--pull", "never",
+    # Since msb 0.8.2 an image pulled with credentials is "not cached" to a
+    # create that says `never`, credentials or not
+    # (superradcompany/microsandbox#2200). With `if-missing`, msb checks the
+    # credentials with the registry and uses the layers it has. Always, not
+    # only for a request with `registry`: the operator's own login (msb's
+    # keyring or config, a docker credential store) authenticates a pull too,
+    # and msbctl cannot tell. An image pulled without any credentials is
+    # still served from the cache, without the registry.
+    argv = ["msb", "create", "--name", name, "--pull", "if-missing",
             "--cpus", str(cpus), "--memory", f"{mem}M", "--root-disk", f"{disk}G",
             "--net-default-egress", "deny"]
     for rule in rules:
@@ -15165,8 +15183,12 @@ def managed_provision(args, config, settings, dialect):
         argv += ["--secret-violation-action", "block-and-log"]
     for label in owner_labels(dialect.client, env):
         argv += ["--label", label]
-    argv += ["--max-duration", f"{seconds}s", image]
-    proc = run(argv, env={**values, **held, **host_values}, check=False, quiet=True)
+    with kandev_registry_env(registry) as registry_env:
+        kandev_pull(image, registry_env)
+        # Counted once the pull, which can take minutes, is done.
+        seconds = int((expires - utc_now()).total_seconds()) + 300
+        argv += ["--max-duration", f"{seconds}s", image]
+        proc = run(argv, env={**values, **held, **host_values, **registry_env}, check=False, quiet=True)
     if proc.returncode != 0:
         raise KandevError("unavailable", "msb create failed — the entry is left for reap or destroy")
     entry = read_toml(registry_path_for(name))

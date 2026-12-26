@@ -28,8 +28,12 @@ Kandev's sandboxes are kept apart from yours:
   rewrites, no ssh agent, no Claude token or `GH_TOKEN`. Kandev delivers agent
   and git credentials itself, through its agentctl.
 - Profile secrets, registry passwords and agentctl's bootstrap nonce arrive on
-  stdin. They go into the environment of one `msb` process, or the stdin of one
-  `msb exec`, and are never written to a file, argv or a log. A host reboot
+  stdin. They go into the environment of one `msb` process (a registry
+  password: of the pull and the create), or the stdin of one `msb exec`, and
+  are never written to a file, argv or a log. The VM's process on the host
+  inherits the environment of the create or start that made it, so those values
+  stay in it while the VM runs: the host user can read them there, the guest
+  can't. A host reboot
   leaves Kandev's sandboxes stopped, because their secrets exist nowhere on it;
   Kandev's next attach starts them again with the values.
 
@@ -242,12 +246,24 @@ put what untrusted code wrote on the host's own filesystem.
 
 ## Private images
 
-A request's `registry` credentials are used for one `msb pull`. The password is
-in that process's environment. msb finds it through a throwaway copy of its
-config, which names the variable and the username, never the value. The
-sandbox is then created with `--pull never`, so the credential never becomes
-part of its configuration. A private image must name its registry
-(`ghcr.io/…`).
+A request's `registry` credentials are used for one `msb pull` and the
+`msb create` that follows. The password is in those two processes' environment.
+msb finds it through a throwaway copy of its config, which names the variable
+and the username, never the value, and is deleted once the create returns. The
+VM's process on the host inherits the create's environment, so the password
+stays there, like the request's other secret values, until the VM stops: the
+host user can read it, the guest can't. The credential is not part of the sandbox's configuration, and stopping and starting
+it later needs none. A private image must name its registry (`ghcr.io/…`).
+
+The create needs the credentials too because msb, since 0.8.2, uses an image
+that was pulled with credentials only after checking them with the registry
+again, even when it is cached
+([microsandbox#2200](https://github.com/superradcompany/microsandbox/issues/2200)).
+So every create says `--pull if-missing`, and the registry must be reachable at
+every provision of a private image. That includes one whose request has no
+`registry` because the host has its own login for it (`msb registry login`,
+msb's config or a docker credential store). An image pulled without credentials
+is used from the cache, without asking the registry again.
 
 ## The verbs
 

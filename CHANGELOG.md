@@ -8,6 +8,9 @@ release notes.
 
 ## [Unreleased]
 
+### Fixed
+- A Kandev or managed client's provision of a private image (with `registry` credentials, or with the host's own registry login) works again on msb 0.8.2 and newer, where it always failed with `unavailable: msb create failed`: the create now gets the pull's credentials too and may ask the registry (`--pull if-missing`), since msb no longer uses an image pulled with credentials without checking them again ([microsandbox#2200](https://github.com/superradcompany/microsandbox/issues/2200)). The password is still never written anywhere.
+
 ## [0.17.0] - 2026-12-24
 
 ### Changed
